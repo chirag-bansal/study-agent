@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Study helper</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17171b);--ink:light-dark(#19191f,#f3f2ea);--soft:light-dark(#5a5a66,#b3b2ba);--line:light-dark(#d9d9e0,#3a3a44);--fill:light-dark(#f4f4f6,#24242b);--hi:light-dark(#ffe833,#ffe833);--weak:light-dark(#d81e5b,#ff6c9a);--mid:light-dark(#8a6500,#ffd53d);--strong:light-dark(#1550d8,#7fa8ff);--btn:light-dark(#19191f,#f3f2ea);--btnink:light-dark(#fff,#17171b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible",Verdana,sans-serif;overflow-x:clip;overflow-wrap:break-word}
+h1,h2,h3{font-family:Gabarito,"Trebuchet MS",sans-serif;line-height:1.1;margin:0;font-weight:700}
+h2{font-size:clamp(28px,5vw,40px)}h3{font-size:21px}p{margin:0 0 12px;max-width:68ch}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 18px;border:2px solid var(--btn);border-radius:8px;background:none;cursor:pointer;font-weight:700}
+button.main{background:var(--btn);color:var(--btnink)}button.quiet{border-color:transparent;text-decoration:underline;padding-inline:8px}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--strong);outline-offset:2px}
+input[type=text],textarea,select{width:100%;padding:10px 12px;min-height:44px;border:2px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{resize:vertical;display:block}
+label{font-weight:700;display:block}
+.wrap{max-width:1080px;margin:auto;padding-inline:max(16px,4vw)}
+.row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.soft{color:var(--soft)}small{font-size:14px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:var(--hi);color:#19191f;padding-block:18px}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+header h1{font-size:32px}header button{border-color:#19191f}
+:focus-visible{outline-color:var(--strong)}header :focus-visible{outline-color:#19191f}
+main{padding-block:32px 64px}main>section{margin-bottom:44px}
+.head{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;align-items:end;margin-bottom:18px}
+.field{margin-bottom:18px}.field small{display:block;font-weight:400}
+.msg{border:2px solid var(--weak);border-radius:8px;padding:12px 16px;margin-bottom:20px}
+.busy{background:var(--fill);border-radius:8px;padding:14px 18px;margin-bottom:20px;justify-content:space-between}
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin:0 0 26px}
+.tabs button{border:0;border-radius:0;padding-inline:14px;margin-bottom:-2px;border-bottom:4px solid transparent}
+.tabs [aria-selected=true]{border-color:var(--ink)}
+.topic{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:10px 36px;padding:22px 0;border-top:2px solid var(--line)}
+.topic h3{grid-column:1/-1}.topic ul{margin:0;padding-left:20px}.topic li{margin-bottom:6px}
+dl{margin:0}dt{font-weight:700}dt span{background:linear-gradient(transparent 55%,color-mix(in srgb,var(--hi) 75%,transparent) 55%)}dd{margin:0 0 10px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;padding:16px 0;border-top:2px solid var(--line)}
+.bar b{font-size:18px}.bar i{grid-column:1/-1;height:18px;background:var(--fill);border-radius:4px;overflow:hidden}
+.bar i u{display:block;height:100%;background:var(--c)}.bar em{font-style:normal;font-weight:700;color:var(--c)}
+.bar div{grid-column:1/-1}.teach{white-space:pre-wrap;background:var(--fill);border-radius:8px;padding:16px 18px;max-width:none;margin:8px 0 0}
+details{margin-top:4px}summary{cursor:pointer;min-height:44px;padding-block:9px}details li{margin-bottom:12px}
+.card{display:flex;width:100%;justify-content:space-between;gap:16px;text-align:left;border:0;border-top:2px solid var(--line);border-radius:0;padding:16px 4px}
+.card span{font-weight:400}.card:hover{background:var(--fill)}
+.q{max-width:760px}.q h2{font-size:clamp(23px,3.6vw,30px);line-height:1.25;margin:10px 0 22px;outline:0}
+.opt{display:block;width:100%;text-align:left;margin-bottom:10px;border-color:var(--line);font-weight:400;padding:12px 16px}
+.opt:disabled{opacity:1}.opt.ok{border-color:var(--strong);background:color-mix(in srgb,var(--strong) 14%,transparent)}.opt.no{border-color:var(--weak);background:color-mix(in srgb,var(--weak) 12%,transparent)}
+.prog{height:10px;background:var(--fill);border-radius:4px;overflow:hidden}.prog u{display:block;height:100%;background:var(--ink)}
+.fb{background:var(--fill);border-radius:8px;padding:16px 18px;margin:18px 0}.fb p:last-child{margin:0}
+.big{font:700 72px/1 Gabarito,sans-serif}.setup{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:18px;margin-bottom:20px}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px}.chk input{width:22px;height:22px;accent-color:var(--strong)}
+@media(max-width:620px){.topic{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header><div class="wrap"><h1>Study helper</h1><div class="row" id="nav"></div></div></header>
+<main class="wrap" id="app"><p>Loading your chapters…</p></main>
+<script>
+{
+const $=i=>document.getElementById(i),e=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const MAX=120000;
+const SAMPLE=`Photosynthesis is the process by which green plants, algae and some bacteria turn light energy into chemical energy stored in glucose. The overall equation is 6CO2 + 6H2O + light → C6H12O6 + 6O2.
+
+Where it happens. In plants, photosynthesis takes place in chloroplasts, found mostly in the mesophyll cells of leaves. Inside each chloroplast are stacks of flat sacs called thylakoids. A stack is a granum. The fluid around them is the stroma. Chlorophyll, the main pigment, sits in the thylakoid membranes and absorbs mostly red and blue light. It reflects green light, which is why leaves look green.
+
+The light-dependent reactions. These happen in the thylakoid membranes. Light excites electrons in chlorophyll. Water is split (photolysis) to replace those electrons, releasing oxygen as a by-product. As electrons pass along the electron transport chain, hydrogen ions are pumped into the thylakoid space. They flow back through ATP synthase, which makes ATP. The electrons finally reduce NADP+ to NADPH.
+
+The Calvin cycle. This happens in the stroma and does not use light directly, but it depends on the ATP and NADPH made by the light reactions. The enzyme rubisco fixes carbon dioxide onto a five-carbon molecule, RuBP. The product splits into two three-carbon molecules, which ATP and NADPH convert into G3P. Some G3P leaves to build glucose. The rest regenerates RuBP so the cycle can continue.
+
+Limiting factors. The rate depends on light intensity, carbon dioxide concentration and temperature. The factor in shortest supply limits the rate. Raising light intensity speeds photosynthesis only until another factor becomes limiting. High temperatures slow it because enzymes such as rubisco lose their shape.`;
+
+let S={view:'home',id:null,tab:'sum',quiz:null,err:'',note:'',draft:{title:'',text:''},opt:{n:'10',mode:'all',written:true},ans:'',del:false};
+let ch={},busy='',ctl=null,teach={},loaded=false;
+
+/* ---------- server ---------- */
+async function api(path,{method='GET',body,signal}={}){
+  const file=body instanceof FormData;
+  const r=await fetch('/api/'+path,{method,signal,body:file?body:body&&JSON.stringify(body),headers:body&&!file?{'Content-Type':'application/json'}:{}});
+  if(r.status===204)return null;
+  const v=await r.json().catch(()=>({}));
+  if(!r.ok)throw{status:r.status,message:typeof v.detail==='string'?v.detail:''};
+  return v;
+}
+async function refresh(id){ch[id]=await api('chapters/'+id)}
+async function load(){
+  try{(await api('chapters')).forEach(c=>ch[c.id]=c)}catch{S.err='Your chapters could not be loaded. Is the server running?'}
+  loaded=true;render();
+}
+
+/* ---------- strength: worked out by the server ---------- */
+const LEVEL={new:['Not enough answers yet','--soft'],weak:['Weak','--weak'],mid:['Getting there','--mid'],strong:['Strong','--strong']};
+function score(c,t){const x=c.strengths[t];return{p:x.percent,n:x.answers,k:x.level,label:LEVEL[x.level][0],c:`var(${LEVEL[x.level][1]})`}}
+const ranked=c=>c.topics.map((t,i)=>({...score(c,i),i,name:t.name})).sort((a,b)=>(a.k==='new')-(b.k==='new')||a.p-b.p);
+
+/* ---------- actions ---------- */
+async function work(label,fn){
+  if(busy)return;busy=label;S.err='';ctl=new AbortController();render();
+  try{return await fn(ctl.signal)}
+  catch(x){if(x?.name!=='AbortError')S.err=x?.message&&x.status?x.message:'Something went wrong. Please try again.'}
+  finally{busy='';render()}
+}
+async function addChapter(){
+  const text=S.draft.text.trim();
+  if(text.length<200){S.err='Add a bit more text. A few paragraphs is the minimum for a useful quiz.';return render()}
+  const c=await work('Reading the chapter and writing your summary…',signal=>api('chapters',{method:'POST',signal,body:{text:text.slice(0,MAX),title:S.draft.title.trim()}}));
+  if(!c)return;
+  ch[c.id]=c;S.note=text.length>MAX?`Only the first ${MAX.toLocaleString()} characters were used. Add the rest as a second chapter.`:'';
+  S.draft={title:'',text:''};go('ch',c.id);
+}
+function show(z,fb=null){S.quiz={...z,fb,q:fb?S.quiz.q:z.question};S.ans=''}
+async function startQuiz(){
+  const z=await work('Writing and checking your questions…',signal=>api(`chapters/${S.id}/quizzes`,{method:'POST',signal,body:{n:+S.opt.n,focus:S.opt.mode,written:S.opt.written}}));
+  if(z){show(z);render();focusQ()}
+}
+async function resumeQuiz(){
+  const z=await work('Opening your quiz…',signal=>api('quizzes/'+ch[S.id].open_quiz,{signal}));
+  if(z){show(z);render();focusQ()}
+}
+async function send(answer){
+  const z=S.quiz,n=z.number;if(z.fb)return;
+  const v=await work('Checking your answer…',signal=>api(`quizzes/${z.id}/answer`,{method:'POST',signal,body:{number:n,answer}}));
+  if(v&&S.quiz){show(v,v.results[n]);refresh(v.chapter_id).catch(()=>{});render();$('next')?.focus()}
+}
+function grade(){const a=S.ans.trim();if(a)return send(a);S.err='Write an answer first, or choose “I don’t know”.';render()}
+async function reteach(i){
+  const c=ch[S.id],r=await work('Explaining '+c.topics[i].name+'…',signal=>api(`chapters/${c.id}/topics/${i}/explain`,{method:'POST',signal}));
+  if(r){teach[c.id+i]=r.text;render()}
+}
+async function readFile(f){
+  if(!f)return;const body=new FormData();body.append('file',f);
+  const r=await work('Opening '+f.name+'…',signal=>api('extract',{method:'POST',signal,body}));
+  if(!r)return;
+  S.draft.text=r.text;S.note=r.cut?`Only the first ${MAX.toLocaleString()} characters were kept.`:'';
+  if(!S.draft.title)S.draft.title=f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ');
+  render();
+}
+/* ---------- views ---------- */
+function go(view,id=null,tab='sum'){Object.assign(S,{view,id,tab,quiz:null,err:'',del:false});render();scrollTo(0,0)}
+function focusQ(){const h=$('qh');if(h)h.focus()}
+function nav(){
+  const n=Object.keys(ch).length;
+  $('nav').innerHTML=(n&&(S.view!=='home')?'<button data-a="home">All chapters</button>':'')+(n&&S.view!=='add'?'<button data-a="add">Add chapter</button>':'');
+}
+const bar=(t,extra='')=>`<div class="bar" style="--c:${t.c}"><b>${e(t.name)}</b><em>${t.label}${t.k==='new'?'':' · '+t.p+'%'}</em><i><u style="width:${t.k==='new'?0:Math.max(t.p,2)}%"></u></i>${extra}</div>`;
+const form=()=>`<section><h2>${Object.keys(ch).length?'Add a chapter':'Start with a chapter'}</h2><p style="margin-top:10px">Add your chapter to get a summary by topic, then take a quiz to find your weak spots.</p>
+<div class="field"><label for="file">Open a file <small class="soft">PDF, .txt or .md</small></label><input type="file" id="file" accept=".pdf,.txt,.md,text/plain,application/pdf" ${busy?'disabled':''} style="max-width:100%;padding-block:8px"></div>
+<div class="field"><label for="text">Or paste the text</label><textarea id="text" rows="10" ${busy?'disabled':''}>${e(S.draft.text)}</textarea></div>
+<div class="field"><label for="title">Chapter name <small class="soft">Optional</small></label><input type="text" id="title" maxlength="120" value="${e(S.draft.title)}" ${busy?'disabled':''}></div>
+<div class="row"><button class="main" data-a="make" ${busy?'disabled':''}>Summarise chapter</button><button class="quiet" data-a="sample" ${busy?'disabled':''}>Use a sample chapter</button></div></section>`;
+function home(){
+  const list=Object.values(ch).sort((a,b)=>b.created-a.created);
+  if(!list.length)return(loaded?'':'<p class="soft">Loading your chapters…</p>')+form();
+  const w=list.flatMap(c=>ranked(c).filter(t=>t.k==='weak'||t.k==='mid').map(t=>({...t,id:c.id,ct:c.title}))).sort((a,b)=>a.p-b.p).slice(0,5);
+  return`<section><h2 style="margin-bottom:14px">Study next</h2>${w.length?w.map(t=>bar(t,`<div class="row"><small class="soft">${e(t.ct)}</small><button class="quiet" data-a="open" data-id="${e(t.id)}" data-tab="str">Work on this</button></div>`)).join(''):'<p>No weak topics right now. Take a quiz on any chapter to check where you stand.</p>'}</section>
+<section><h2 style="margin-bottom:14px">Your chapters</h2>${list.map(c=>{const r=ranked(c),f=k=>r.filter(x=>x.k===k).length;return`<button class="card" data-a="open" data-id="${e(c.id)}"><b>${e(c.title)}</b><span>${c.strengths.some(x=>x.answers)?`${f('strong')} strong, ${f('weak')} weak, ${c.topics.length} topics`:'Not quizzed yet'}</span></button>`}).join('')}</section>`;
+}
+function chapter(){
+  const c=ch[S.id];if(!c){S.view='home';return home()}
+  const tabs=[['sum','Summary'],['quiz','Quiz'],['str','Strengths']];
+  const T={sum:()=>`<p style="font-size:20px">${e(c.gist)}</p>${c.topics.map(t=>`<article class="topic"><h3>${e(t.name)}</h3><ul>${t.points.map(p=>`<li>${e(p)}</li>`).join('')}</ul><dl>${t.terms.map(x=>`<dt><span>${e(x.term)}</span></dt><dd>${e(x.definition)}</dd>`).join('')}</dl></article>`).join('')}<div class="row"><button class="main" data-a="tab" data-tab="quiz">Quiz me on this</button>${S.del?'<span>Delete this chapter and its results for good?</span><button data-a="delyes">Delete</button><button class="quiet" data-a="delno">Keep it</button>':'<button class="quiet" data-a="del">Delete chapter</button>'}</div>`,
+  quiz:()=>`<div class="setup"><div><label for="n">Questions</label><select id="n">${[5,10,15].map(n=>`<option ${S.opt.n==n?'selected':''}>${n}</option>`).join('')}</select></div><div><label for="mode">Focus</label><select id="mode"><option value="all">Whole chapter</option><option value="weak" ${S.opt.mode==='weak'?'selected':''}>My weakest topics</option></select></div></div><label class="chk" style="margin-bottom:18px"><input type="checkbox" id="written" ${S.opt.written?'checked':''}> Include written answers</label><div class="row"><button class="main" data-a="start" ${busy?'disabled':''}>Start quiz</button>${c.open_quiz?`<button data-a="resume" ${busy?'disabled':''}>Continue last quiz</button>`:''}</div>`,
+  str:()=>{const r=ranked(c);return c.strengths.some(x=>x.answers)?r.map(t=>{const m=c.missed[t.i],k=c.id+t.i;return bar(t,`<div><small class="soft">${t.n} recent answer${t.n===1?'':'s'}</small>${m.length?`<details><summary>What you missed</summary><ul>${m.map(x=>`<li><b style="font-size:inherit">${e(x.question)}</b><br>You said: ${e(x.given)}<br>Answer: ${e(x.correct)}</li>`).join('')}</ul></details>`:''}${t.k==='weak'||t.k==='mid'?`<div><button data-a="teach" data-i="${t.i}" ${busy?'disabled':''}>Explain this again</button></div>`:''}${teach[k]?`<p class="teach" id="teach${t.i}">${e(teach[k])}</p>`:''}</div>`)}).join('')+`<p style="margin-top:20px"><small class="soft">Based on up to 10 recent answers per topic, with newer ones counting more. Weak is under 60%, strong is 80% or more.</small></p><button class="main" data-a="weakquiz" ${busy?'disabled':''}>Quiz my weakest topics</button>`:'<p>Take a quiz and your strong and weak topics will show here.</p><button class="main" data-a="tab" data-tab="quiz">Go to quiz</button>'}};
+  return`<div class="head"><h2>${e(c.title)}</h2></div><div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${S.tab===k}" data-a="tab" data-tab="${k}">${l}</button>`).join('')}</div>${T[S.tab]()}`;
+}
+function quiz(){
+  const z=S.quiz,c=ch[z.chapter_id],f=z.fb,q=z.q;
+  if(!c){S.quiz=null;return home()}
+  if(z.done&&!f){
+    if(!z.results.length)return'<p>No questions answered.</p><button data-a="tab" data-tab="quiz">Back</button>';
+    const got=z.results.reduce((a,r)=>a+r.score,0),ids=[...new Set(z.results.map(r=>r.topic))];
+    const rows=ids.map(i=>{const r=z.results.filter(x=>x.topic===i),s=r.reduce((a,x)=>a+x.score,0);return{name:c.topics[i].name,s,n:r.length,p:s/r.length}}).sort((a,b)=>a.p-b.p);
+    return`<section class="q"><p class="big">${got} / ${z.results.length}</p><h2 id="qh" tabindex="-1">${rows[0].p<1?'Go over '+e(rows[0].name)+' next':'Every answer right'}</h2>${rows.map(r=>`<div class="bar" style="--c:var(${r.p<.6?'--weak':r.p<.8?'--mid':'--strong'})"><b>${e(r.name)}</b><em>${r.s} of ${r.n}</em><i><u style="width:${Math.max(2,r.p*100)}%"></u></i></div>`).join('')}<div class="row" style="margin-top:20px"><button class="main" data-a="tab" data-tab="str">See strengths and weak areas</button><button data-a="tab" data-tab="quiz">Another quiz</button></div></section>`}
+  const at=f?z.results.length-1:z.number,mcq=q.kind==='mcq';
+  return`<section class="q"><div class="row" style="justify-content:space-between"><span class="soft">Question ${at+1} of ${z.total} · ${e(c.topics[q.topic].name)}</span><button class="quiet" data-a="quit">End quiz</button></div><div class="prog"><u style="width:${(at+(f?1:0))/z.total*100}%"></u></div><h2 id="qh" tabindex="-1" style="margin-top:22px">${e(q.question)}</h2>
+${mcq?q.options.map((o,i)=>`<button class="opt ${f?(o===f.correct?'ok':o===f.given?'no':''):''}" data-a="pick" data-i="${i}" ${f||busy?'disabled':''}>${e(o)}</button>`).join(''):`<label for="ans">Your answer</label><textarea id="ans" rows="4" ${f||busy?'disabled':''}>${e(f?f.given:S.ans)}</textarea>`}
+${f?`<div class="fb" role="status"><p><b>${f.score===1?'Correct':f.score?'Partly right':'Not quite'}</b>${f.note?'. '+e(f.note):''}</p>${mcq?'':`<p><b>Model answer:</b> ${e(f.correct)}</p>`}<p>${e(f.why)}</p></div><button class="main" id="next" data-a="next">${!z.done?'Next question':'See results'}</button>`:`<div class="row" style="margin-top:14px">${mcq?'':`<button class="main" data-a="grade" ${busy?'disabled':''}>Check answer</button>`}<button class="quiet" data-a="idk" ${busy?'disabled':''}>I don’t know</button></div>`}</section>`;
+}
+function render(){
+  nav();
+  $('app').innerHTML=(S.err?`<div class="msg" role="alert">${e(S.err)}</div>`:'')+(busy?`<div class="busy row" role="status"><span id="busy">${e(busy)}</span>${S.quiz?'':'<button data-a="stop">Stop</button>'}</div>`:'')+(S.note?`<p class="soft">${e(S.note)}</p>`:'')+(S.quiz?quiz():S.view==='add'?form():S.view==='ch'?chapter():home());
+}
+const A={
+  home:()=>go('home'),add:()=>go('add'),open:d=>go('ch',d.id,d.tab||'sum'),
+  tab:d=>{const id=S.quiz?.chapter_id||S.id;go('ch',id,d.tab)},
+  make:addChapter,sample:()=>{S.draft={title:'Photosynthesis (sample)',text:SAMPLE};render()},
+  start:startQuiz,resume:resumeQuiz,weakquiz:()=>{S.opt.mode='weak';S.tab='quiz';startQuiz()},
+  pick:d=>send(S.quiz.q.options[+d.i]),idk:()=>send(null),grade,
+  next:()=>{show(S.quiz);render();scrollTo(0,0);focusQ()},
+  quit:async()=>{const z=S.quiz;if(z.done)return A.next();const v=await work('Ending the quiz…',()=>api(`quizzes/${z.id}/stop`,{method:'POST'}));if(!v)return;await refresh(v.chapter_id).catch(()=>{});if(v.results.length){show(v);render();focusQ()}else go('ch',v.chapter_id,'quiz')},
+  teach:d=>reteach(+d.i),stop:()=>ctl?.abort(),
+  del:()=>{S.del=true;render()},delno:()=>{S.del=false;render()},
+  delyes:async()=>{const id=S.id;if(await work('Deleting…',async()=>{await api('chapters/'+id,{method:'DELETE'});return true})){delete ch[id];go('home')}}
+};
+document.addEventListener('click',v=>{const b=v.target.closest('[data-a]');if(b&&!b.disabled&&!(busy&&b.dataset.a!=='stop'))A[b.dataset.a](b.dataset)});
+document.addEventListener('input',v=>{const t=v.target;
+  if(t.id==='text')S.draft.text=t.value;if(t.id==='title')S.draft.title=t.value;if(t.id==='ans')S.ans=t.value;
+  if(t.id==='n')S.opt.n=t.value;if(t.id==='mode')S.opt.mode=t.value;if(t.id==='written')S.opt.written=t.checked});
+document.addEventListener('change',v=>{if(v.target.id==='file')readFile(v.target.files[0])});
+render();load();
+}
+</script></body></html>
