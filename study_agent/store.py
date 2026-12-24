@@ -1,22 +1,19 @@
-"""Chapters, quizzes and answers in SQLite."""
+"""Books, chapters and answers in SQLite."""
 import json
 import sqlite3
 import threading
 import time
 import uuid
 
-from .mastery import strength
-
 TABLES = """
+CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, title TEXT, started INTEGER DEFAULT 0, created REAL);
 CREATE TABLE IF NOT EXISTS chapters (
-    id TEXT PRIMARY KEY, title TEXT, gist TEXT, topics TEXT, text TEXT, created REAL);
-CREATE TABLE IF NOT EXISTS quizzes (
-    id TEXT PRIMARY KEY, chapter_id TEXT REFERENCES chapters(id) ON DELETE CASCADE,
-    done INTEGER DEFAULT 0, created REAL);
+    id TEXT PRIMARY KEY, book_id TEXT REFERENCES books(id) ON DELETE CASCADE, number INTEGER,
+    title TEXT, text TEXT, study INTEGER, status TEXT DEFAULT 'waiting',
+    gist TEXT DEFAULT '', topics TEXT DEFAULT '[]', scores TEXT DEFAULT '[]', grade INTEGER);
 CREATE TABLE IF NOT EXISTS answers (
-    quiz_id TEXT REFERENCES quizzes(id) ON DELETE CASCADE, number INTEGER,
-    chapter_id TEXT, topic INTEGER, score REAL, question TEXT, given TEXT,
-    correct TEXT, why TEXT, created REAL, PRIMARY KEY (quiz_id, number));
+    key TEXT PRIMARY KEY, chapter_id TEXT REFERENCES chapters(id) ON DELETE CASCADE,
+    topic INTEGER, score REAL, question TEXT, given TEXT, correct TEXT, created REAL);
 """
 
 
@@ -32,62 +29,78 @@ class Store:
         with self.lock, self.db:
             self.db.execute(sql, args)
 
-    def _read(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+    def _read(self, sql: str, args: tuple = ()) -> list[dict]:
         with self.lock:
-            return self.db.execute(sql, args).fetchall()
+            return [dict(r) for r in self.db.execute(sql, args).fetchall()]
 
-    def add_chapter(self, title: str, gist: str, topics: list[dict], text: str) -> str:
-        cid = uuid.uuid4().hex[:12]
-        self._write(
-            "INSERT INTO chapters VALUES (?,?,?,?,?,?)",
-            (cid, title, gist, json.dumps(topics), text, time.time()),
-        )
-        return cid
+    # Books
 
-    def chapter(self, cid: str) -> dict | None:
-        """A chapter with its strengths and recent mistakes per topic."""
-        rows = self._read("SELECT * FROM chapters WHERE id = ?", (cid,))
+    def add_book(self, title: str, chapters: list[dict]) -> str:
+        bid = uuid.uuid4().hex[:12]
+        with self.lock, self.db:
+            self.db.execute("INSERT INTO books (id, title, created) VALUES (?,?,?)", (bid, title, time.time()))
+            self.db.executemany(
+                "INSERT INTO chapters (id, book_id, number, title, text, study) VALUES (?,?,?,?,?,?)",
+                [(uuid.uuid4().hex[:12], bid, i, c["title"], c["text"], c["study"]) for i, c in enumerate(chapters)])
+        return bid
+
+    def books(self) -> list[str]:
+        return [r["id"] for r in self._read("SELECT id FROM books ORDER BY created DESC")]
+
+    def book(self, bid: str) -> dict | None:
+        """A book and its chapters, without the chapter texts."""
+        rows = self._read("SELECT * FROM books WHERE id = ?", (bid,))
         if not rows:
             return None
-        c = dict(rows[0]) | {"topics": json.loads(rows[0]["topics"])}
-        answers = [dict(a) for a in self._read("SELECT * FROM answers WHERE chapter_id = ? ORDER BY created", (cid,))]
-        c["asked"] = [a["question"] for a in answers]
-        c["strengths"], c["missed"] = [], []
-        for i in range(len(c["topics"])):
-            mine = [a for a in answers if a["topic"] == i]
-            c["strengths"].append(strength([a["score"] for a in mine]))
-            c["missed"].append([
-                {k: a[k] for k in ("question", "given", "correct")} for a in mine if a["score"] < 1
-            ][-5:][::-1])
-        still_open = self._read(
-            "SELECT id FROM quizzes WHERE chapter_id = ? AND done = 0 ORDER BY created DESC LIMIT 1", (cid,))
-        c["open_quiz"] = still_open[0]["id"] if still_open else None
-        return c
+        chapters = self._read(
+            "SELECT id, title, study, status, topics, scores, grade, length(text) AS size "
+            "FROM chapters WHERE book_id = ? ORDER BY number", (bid,))
+        for c in chapters:
+            c["topics"] = [t["name"] for t in json.loads(c["topics"])]
+            c["scores"] = json.loads(c["scores"])
+        return rows[0] | {"chapters": chapters}
 
-    def chapters(self) -> list[dict]:
-        return [self.chapter(r["id"]) for r in self._read("SELECT id FROM chapters ORDER BY created DESC")]
-
-    def delete_chapter(self, cid: str) -> list[str]:
-        """Delete a chapter and everything under it. Returns its quiz ids."""
-        quizzes = [r["id"] for r in self._read("SELECT id FROM quizzes WHERE chapter_id = ?", (cid,))]
-        self._write("DELETE FROM chapters WHERE id = ?", (cid,))
-        return quizzes
-
-    def add_quiz(self, qid: str, cid: str) -> None:
+    def start_book(self, bid: str, chapter_ids: list[str]) -> None:
         with self.lock, self.db:
-            self.db.execute("UPDATE quizzes SET done = 1 WHERE chapter_id = ?", (cid,))
-            self.db.execute("INSERT INTO quizzes VALUES (?,?,0,?)", (qid, cid, time.time()))
+            self.db.execute("UPDATE chapters SET study = 0 WHERE book_id = ?", (bid,))
+            self.db.executemany("UPDATE chapters SET study = 1 WHERE book_id = ? AND id = ?", [(bid, c) for c in chapter_ids])
+            self.db.execute("UPDATE books SET started = 1 WHERE id = ?", (bid,))
 
-    def quiz_chapter(self, qid: str) -> str | None:
-        rows = self._read("SELECT chapter_id FROM quizzes WHERE id = ?", (qid,))
-        return rows[0]["chapter_id"] if rows else None
+    def delete_book(self, bid: str) -> None:
+        self._write("DELETE FROM books WHERE id = ?", (bid,))
 
-    def finish_quiz(self, qid: str) -> None:
-        self._write("UPDATE quizzes SET done = 1 WHERE id = ?", (qid,))
+    # Chapters
 
-    def add_answer(self, qid: str, number: int, cid: str, a: dict) -> None:
-        # Keyed on quiz and question number, so a replayed graph step can't count twice.
-        self._write(
-            "INSERT OR REPLACE INTO answers VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (qid, number, cid, a["topic"], a["score"], a["question"], a["given"], a["correct"], a["why"], time.time()),
-        )
+    def chapter(self, cid: str) -> dict:
+        c = self._read("SELECT * FROM chapters WHERE id = ?", (cid,))[0]
+        return c | {"topics": json.loads(c["topics"]), "scores": json.loads(c["scores"])}
+
+    def set_status(self, cid: str, status: str) -> None:
+        self._write("UPDATE chapters SET status = ? WHERE id = ?", (status, cid))
+
+    def save_summary(self, cid: str, gist: str, topics: list[dict]) -> None:
+        self._write("UPDATE chapters SET gist = ?, topics = ?, scores = ? WHERE id = ?",
+                    (gist, json.dumps(topics), json.dumps([None] * len(topics)), cid))
+
+    def set_scores(self, cid: str, new: dict[int, int]) -> None:
+        scores = self.chapter(cid)["scores"]
+        for topic, score in new.items():
+            scores[topic] = score
+        self._write("UPDATE chapters SET scores = ? WHERE id = ?", (json.dumps(scores), cid))
+
+    def set_grade(self, cid: str, grade: int) -> None:
+        self._write("UPDATE chapters SET grade = ? WHERE id = ?", (grade, cid))
+
+    # Answers
+
+    def add_answer(self, key: str, cid: str, r: dict) -> None:
+        # Keyed on the question, so a replayed graph step can't save it twice.
+        self._write("INSERT OR REPLACE INTO answers VALUES (?,?,?,?,?,?,?,?)",
+                    (key, cid, r["topic"], r["score"], r["question"], r["given"], r["correct"], time.time()))
+
+    def asked(self, cid: str) -> list[str]:
+        return [r["question"] for r in self._read("SELECT question FROM answers WHERE chapter_id = ? ORDER BY created", (cid,))]
+
+    def mistakes(self, cid: str, topic: int) -> list[dict]:
+        return self._read("SELECT question, given, correct FROM answers WHERE chapter_id = ? AND topic = ? AND score < 1 "
+                          "ORDER BY created DESC LIMIT 6", (cid, topic))

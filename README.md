@@ -1,60 +1,72 @@
 # Study agent
 
-[LangGraph](https://langchain-ai.github.io/langgraph/) agent that turns a textbook chapter into a summary, quizzes you on it, and works out which topics you're weak on. Each new quiz targets those topics.
+A [LangGraph](https://langchain-ai.github.io/langgraph/) agent that teaches you a whole book. It takes you through one topic at a time, asks questions as you go, grades you at the end of each chapter, and won't move on until you score at least 80% on every topic.
 
-![Strengths by topic](docs/strengths.png)
+![Chapter quiz result](docs/strengths.png)
 
 *Screenshot made with the scripted test model, not real model output.*
 
-## What it does
+## How a chapter goes
 
-- **Summarises** a PDF or pasted chapter by topic. Long chapters are split up and read in parallel.
-- **Quizzes** you with multiple-choice and written questions. A review step checks every question against the chapter and sends bad ones back to be rewritten.
-- **Tracks** strong and weak topics, with recent answers counting more.
-- **Reteaches** a weak topic using the answers you got wrong.
+1. **Learn:** a summary of the chapter, then the key points and terms of the first topic.
+2. **Practise:** three questions on that topic. Then the next topic, and so on.
+3. **Chapter quiz:** three questions on every topic, with a grade.
+4. **Second look:** if any topic is under 80%, the agent re-explains your lowest one using the answers you got wrong, then asks five new questions. It repeats until every topic is at 80%.
+5. **Next chapter.**
+
+Upload a PDF, .txt or .md file. Chapters come from the PDF's bookmarks or from headings such as "Chapter 3", and you choose which ones to study.
 
 ## How it works
 
-There are two graphs. The first reads a chapter:
+The course graph runs the whole book:
 
 ```mermaid
-graph LR
-  A([start]) --> split
-  split -->|long: one reader per part| read_part --> outline
-  split -->|short| outline
-  outline --> Z([end])
+graph TD
+  A([start]) --> open_chapter --> teach
+  teach -->|3 questions| quiz[[quiz]]
+  start_final -->|3 per topic| quiz
+  reteach -->|5 questions| quiz
+  quiz --> mark --> report
+  report -->|more topics| teach
+  report -->|topics done| start_final
+  report -->|a topic is under 80%| explain --> reteach
+  report -->|all at 80%| close_chapter
+  close_chapter -->|next chapter| open_chapter
+  close_chapter -->|last one| Z([end])
 ```
 
-The second runs a quiz:
+`quiz` is a subgraph, used for practice, chapter quizzes and second looks:
 
 ```mermaid
 graph LR
-  A([start]) --> plan --> write --> review
+  A([start]) --> begin --> write --> review
   review -->|rejected| write
-  review -->|passed| ask
-  ask -->|answer| grade
-  ask -->|stop| finish
+  review -->|passed| ask --> grade
   grade -->|more questions| ask
-  grade -->|last one| finish --> Z([end])
+  grade -->|done| Z([end])
 ```
+
+A third graph, in `ingest.py`, summarises each chapter when you reach it. Long chapters are split up and read in parallel.
 
 | LangGraph feature | Where | Why |
 |---|---|---|
-| `Send` fan-out and a reducer | `ingest.py` | Reads the parts of a long chapter in parallel, then merges the notes |
-| Conditional loop | `quiz.py`, `review` → `write` | Rewrites rejected questions, for up to 3 rounds |
-| `interrupt` and `Command(resume=...)` | `quiz.py`, `ask` | Pauses the graph until the student answers |
-| SQLite checkpointer | `api.py` | A quiz survives a page reload or a server restart |
+| Subgraph | `course.py` uses `quiz.py` | One quiz engine for three kinds of quiz |
+| `interrupt` and `Command(resume=...)` | `teach`, `ask`, `report`, `reteach` | Pauses until the student is ready or answers |
+| Conditional loops | `report` → `explain`, `review` → `write` | Repeats a topic until 80%; rewrites rejected questions |
+| `Send` fan-out and a reducer | `ingest.py` | Reads the parts of a long chapter in parallel |
+| SQLite checkpointer | `api.py` | You can close the app and carry on days later |
 
 ### Design choices
 
-- **The model only does what needs a model.** Topic planning, multiple-choice marking and strength scores are plain Python, so they are free, instant and testable.
-- **The browser never gets the correct answer early.** It is sent only after the question is graded.
-- **A replayed step can't count twice.** Answers are keyed on quiz and question number.
-- **Replies are typed.** Each model call must match a Pydantic schema, and the code still checks counts and options.
+- **The model only does what needs a model.** Finding chapters, marking multiple choice, scoring and the 80% rule are plain Python, so they are free, instant and testable.
+- **Resumes name their interrupt.** After a failed step, a bare `Command(resume=value)` can also be taken as the answer to the next question. Passing `{interrupt_id: value}` prevents that.
+- **A failed grading asks again.** The student sees the same question and can resend the answer.
+- **The browser never gets the correct answer early.** It is sent only after grading.
+- **Chapters are summarised one at a time**, so you don't pay for chapters you never reach.
 
 ## Run it
 
-You need Python 3.11 or later and a [Claude API key](https://platform.claude.com). API use is billed to your account.
+You need Python 3.11 or later and an API key for [OpenAI](https://platform.openai.com) or [Claude](https://platform.claude.com). API use is billed to your account. If you set both keys, it uses OpenAI.
 
 ```bash
 python3 -m venv .venv
@@ -64,7 +76,7 @@ cp .env.example .env           # then add your key to .env
 python -m study_agent
 ```
 
-Open http://127.0.0.1:8000 and choose **Use a sample chapter** to try it.
+Open http://127.0.0.1:8000 and choose **Try a short sample book**.
 
 ## Test it
 
@@ -79,9 +91,11 @@ python -m pytest
 
 ```
 study_agent/
-  ingest.py    graph 1: chapter to summary
-  quiz.py      graph 2: the adaptive quiz
-  mastery.py   strength scores and topic planning
+  books.py     reads a file and finds the chapters
+  course.py    graph: the whole book, chapter by chapter
+  quiz.py      graph: one quiz
+  ingest.py    graph: chapter to summary
+  mastery.py   scores, grades and the 80% rule
   coach.py     re-explains a weak topic
   llm.py       the only file that calls the model
   schemas.py   shapes the model must reply in
@@ -95,4 +109,5 @@ tests/
 
 - It has no login and listens only on your own machine. Add authentication before you deploy it.
 - Scanned PDFs don't work, because they contain no text.
-- Chapters are capped at 120,000 characters.
+- A chapter over 120,000 characters is split into parts.
+- Figures and images are ignored; only the text is read.
