@@ -17,6 +17,18 @@ def letter(score: int) -> str:
     return next(name for floor, name in GRADES if score >= floor)
 
 
+def level(scores: list[int | None], practice: list[int | None]) -> int | None:
+    """How well a whole chapter is known: the average over all its topics.
+
+    A quiz score beats a practice score. An untested topic counts as zero.
+    Returns None if nothing has been tested.
+    """
+    known = [p if s is None else s for s, p in zip(scores, practice)]
+    if all(k is None for k in known):
+        return None
+    return round(sum(k or 0 for k in known) / len(known))
+
+
 def weakest(scores: list[int | None]) -> int | None:
     """The lowest topic still under the pass mark, or None when the chapter is passed.
 

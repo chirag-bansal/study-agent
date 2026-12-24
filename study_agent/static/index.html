@@ -45,7 +45,7 @@ dl{margin:0 0 24px}dt{font-weight:700}dt span{background:linear-gradient(transpa
 .bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:9px 0}.bar em{font-style:normal;font-weight:700;color:var(--c)}
 .bar i{grid-column:1/-1;height:12px;background:var(--fill);border-radius:4px;overflow:hidden;position:relative}.bar i u{display:block;height:100%;background:var(--c)}
 .bar i::after{content:"";position:absolute;inset:0 auto 0 80%;width:2px;background:var(--ink)}
-aside{font-size:16px}aside h3{margin-bottom:10px}.ch{border-top:2px solid var(--line);padding:12px 0}.ch>.row{justify-content:space-between;flex-wrap:nowrap;align-items:baseline}.ch.wait{color:var(--soft)}
+aside{font-size:16px}aside h3{margin-bottom:10px}.ch{border-top:2px solid var(--line);padding:12px 0}.ch>.row{justify-content:space-between;flex-wrap:nowrap;align-items:baseline}button.small{min-height:36px;padding:4px 0;font-size:15px}
 summary{cursor:pointer;padding-block:6px;font-size:14px}
 .card{display:flex;width:100%;justify-content:space-between;gap:16px;text-align:left;border:0;border-top:2px solid var(--line);border-radius:0;padding:16px 4px}.card span{font-weight:400}.card:hover{background:var(--fill)}
 .pick{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:2px solid var(--line);min-height:48px;font-weight:400}.pick input{width:22px;height:22px;flex:none;accent-color:var(--strong)}.pick span{flex:1}
@@ -77,7 +77,7 @@ Glycolysis. This first stage happens in the cytoplasm and needs no oxygen. One g
 In the mitochondria. When oxygen is present, pyruvate enters the mitochondria. The Krebs cycle breaks it down and releases carbon dioxide. Electron carriers take electrons to the inner membrane, where the electron transport chain makes most of the ATP. Oxygen accepts the electrons at the end of the chain and forms water.
 
 Without oxygen. Anaerobic respiration releases far less energy, only two ATP for each glucose. In human muscles it makes lactic acid. In yeast it makes ethanol and carbon dioxide, which is how bread rises.`;
-let books=[],book=null,busy='',err='',fb=null,pickers={},draft={title:'',text:'',ans:''},del=false,timer;
+let books=[],book=null,busy='',err='',fb=null,pickers={},draft={title:'',text:''},del=false,leaving=null,timer;
 
 async function api(path,method='GET',body){
   const form=body instanceof FormData;
@@ -109,18 +109,25 @@ async function reply(answer=null){
   const asked=book.step,v=await work(waitLabel(),()=>api(`/${book.id}/reply`,'POST',{step:asked.id,answer}));
   if(!v)return;
   book=v;
-  if(asked.type==='question'&&v.step?.last&&!v.step.problem){fb={...asked,...v.step.last,asked};draft.ans=''}
+  if(asked.type==='question'&&asked.options.length&&v.step?.last)fb={...asked,...v.step.last,asked};
   render();top_();
 }
+async function jump(id){
+  if(!leaving&&book.step?.type==='question'){leaving=id;render();return top_()}
+  leaving=null;fb=null;
+  const v=await work('Opening '+book.chapters.find(c=>c.id===id).title+'…',()=>api(`/${book.id}/jump`,'POST',{chapter:id}));
+  if(v){book=v;render();top_()}
+}
+const after=()=>{const c=book.chapters.filter(c=>c.study),i=c.findIndex(c=>c.status==='current');return c[i+1]};
 function top_(){scrollTo(0,0);$('h')?.focus({preventScroll:true})}
 function poll(){clearTimeout(timer);if(book?.state==='working'&&!busy)timer=setTimeout(async()=>{try{book=await api('/'+book.id)}catch{}render()},2000)}
-async function openBook(id){fb=null;err='';del=false;const v=await work('Opening…',()=>api('/'+id));if(v){show(v)}}
+async function openBook(id){fb=null;leaving=null;err='';del=false;const v=await work('Opening…',()=>api('/'+id));if(v){show(v)}}
 function show(v){book=v;pickers={};if(v.state==='new')v.chapters.forEach(c=>pickers[c.id]=!!c.study);history.replaceState(null,'','#'+v.id);render();top_()}
-async function home(){book=null;fb=null;err='';del=false;history.replaceState(null,'','#');try{books=await api('')}catch{err='Your books could not be loaded. Is the server running?'}render()}
+async function home(){book=null;fb=null;leaving=null;err='';del=false;history.replaceState(null,'','#');try{books=await api('')}catch{err='Your books could not be loaded. Is the server running?'}render()}
 async function upload(file){
   const f=new FormData();if(file)f.append('file',file);else{if(draft.text.trim().length<200){err='Add a bit more text. A few paragraphs is the minimum.';return render()}f.append('text',draft.text)}
   f.append('title',draft.title.trim());
-  const v=await work('Finding the chapters…',()=>api('','POST',f));if(v){draft={title:'',text:'',ans:''};show(v)}
+  const v=await work('Reading the contents page and finding the chapters…',()=>api('','POST',f));if(v){draft={title:'',text:''};show(v)}
 }
 /* ---------- views ---------- */
 const PASS=80,colour=p=>p==null?'--soft':p<60?'--weak':p<PASS?'--mid':'--strong';
@@ -130,7 +137,7 @@ function homeView(){
   const list=books.map(b=>{const c=b.chapters.filter(c=>c.study),d=c.filter(c=>c.status==='passed').length,n=c.find(c=>c.status==='current');
     return`<button class="card" data-a="open" data-id="${e(b.id)}"><b>${e(b.title)}</b><span>${!b.started?'Not started':d===c.length?'Finished':`${d} of ${c.length} chapters passed${n?'. Now: '+e(n.title):''}`}</span></button>`}).join('');
   return(books.length?`<section><h2 style="margin-bottom:14px">Your books</h2>${list}</section>`:'')+
-  `<section><h2>${books.length?'Add a book':'Start with a book'}</h2><p style="margin-top:10px">You learn one topic at a time and answer questions as you go. Each chapter ends with a graded quiz, and you move on once every topic is at 80%.</p>
+  `<section><h2>${books.length?'Add a book':'Start with a book'}</h2><p style="margin-top:10px">You learn one topic at a time and answer questions as you go. Each chapter ends with a graded quiz, and you move on once every topic is at 80%. You can also skip to any chapter.</p>
   <div class="field"><label for="file">Upload a book <small class="soft">PDF, .txt or .md, up to 100 MB</small></label><input type="file" id="file" accept=".pdf,.txt,.md" ${busy?'disabled':''} style="max-width:100%;padding-block:8px"></div>
   <details ${draft.text?'open':''}><summary style="font-size:17px">Or paste some text</summary>
   <div class="field"><label for="title">Title</label><input type="text" id="title" maxlength="120" value="${e(draft.title)}"></div>
@@ -138,46 +145,57 @@ function homeView(){
   <p style="margin-top:14px">${btn('sample','Try a short sample book',0)}</p></section>`;
 }
 function pickView(){
-  const n=Object.values(pickers).filter(Boolean).length;
-  return`<section style="max-width:720px"><h2 id="h" tabindex="-1">${e(book.title)}</h2><p style="margin:12px 0 18px">${book.chapters.length===1?'This will be studied as one chapter.':`Found ${book.chapters.length} parts. Untick anything you don’t want to study.`}</p>
-  ${book.chapters.map(c=>`<label class="pick"><input type="checkbox" id="p${e(c.id)}" data-pick="${e(c.id)}" ${pickers[c.id]?'checked':''}><span>${e(c.title)}</span><small class="soft">${c.size<3750?'about 1 page':`about ${Math.round(c.size/2500)} pages`}</small></label>`).join('')}
+  const n=Object.values(pickers).filter(Boolean).length,out=book.chapters.filter(c=>!c.study),inn=book.chapters.length-out.length;
+  const rows=l=>l.map(c=>`<label class="pick"><input type="checkbox" id="p${e(c.id)}" data-pick="${e(c.id)}" ${pickers[c.id]?'checked':''}><span>${e(c.title)}</span><small class="soft">${c.size<3750?'about 1 page':`about ${Math.round(c.size/2500)} pages`}</small></label>`).join('');
+  return`<section style="max-width:720px"><h2 id="h" tabindex="-1">${e(book.title)}</h2><p style="margin:12px 0 18px">${inn===1?'This will be studied as one chapter.':`Found ${inn} chapters. Untick any you don’t want to study.`}</p>
+  ${book.lost?.length?`<div class="msg">I couldn’t find where these start, so each is part of the chapter before it: ${book.lost.map(e).join(', ')}.</div>`:''}
+  ${rows(book.chapters.filter(c=>c.study))}${out.length?`<details style="margin-top:18px"><summary style="font-size:17px">Left out: ${out.length} other part${out.length===1?'':'s'}, such as the introduction or index</summary>${rows(out)}</details>`:''}
   <div class="row" style="margin-top:20px"><button class="main" id="begin" data-a="begin" ${busy||!n?'disabled':''}>Start learning</button>${remove()}</div></section>`;
 }
 const remove=()=>del?`<span>Delete this book and your progress for good?</span><button data-a="delyes">Delete</button>${btn('delno','Keep it',0)}`:btn('del','Delete book',0);
 function feedback(){
-  const s=fb.asked,mcq=s.options.length;
+  const s=fb.asked;
   return`${qhead(s,s.number)}<h2 class="ask" id="h" tabindex="-1">${e(s.question)}</h2>
-  ${mcq?s.options.map(o=>`<button class="opt ${o===fb.correct?'ok':o===fb.given?'no':''}" disabled>${e(o)}</button>`).join(''):`<div class="box"><p><b>You said:</b> ${e(fb.given)}</p></div>`}
-  <div class="box" role="status"><p><b>${fb.score===1?'Correct':fb.score?'Partly right':'Not quite'}.</b> ${e(fb.note)}</p>${mcq?'':`<p><b>Model answer:</b> ${e(fb.correct)}</p>`}<p>${e(fb.why)}</p></div>${btn('next',s.number<s.total?'Next question':'See how you did')}`;
+  ${s.options.map(o=>`<button class="opt ${o===fb.correct?'ok':o===fb.given?'no':''}" disabled>${e(o)}</button>`).join('')}
+  <div class="box" role="status"><p><b>${fb.score?'Correct':'Not quite'}.</b></p><p>${e(fb.why)}</p></div>${btn('next',s.number<s.total?'Next question':'See how you did')}`;
 }
 const KIND={practice:'Practice',final:'Chapter quiz',retry:'Second look'};
 const qhead=(s,done)=>`<span class="soft">${KIND[s.kind]} · Question ${s.number} of ${s.total} · ${e(name(s.topic))}</span><div class="prog"><u style="width:${done/s.total*100}%"></u></div>`;
 const facts=t=>`<ul>${t.points.map(p=>`<li>${e(p)}</li>`).join('')}</ul>${t.terms.length?`<dl>${t.terms.map(x=>`<dt><span>${e(x.term)}</span></dt><dd>${e(x.definition)}</dd>`).join('')}</dl>`:''}`;
 const VIEW={
   lesson:s=>`<span class="soft">${e(current().title)} · Topic ${s.topic+1} of ${s.count}</span>${s.gist?`<h2 id="h" tabindex="-1">What this chapter is about</h2><p class="gist">${e(s.gist)}</p><h3 style="margin-top:30px">First topic: ${e(s.lesson.name)}</h3>`:`<h2 id="h" tabindex="-1">${e(s.lesson.name)}</h2>`}<div class="lesson">${facts(s.lesson)}</div>${btn('go','Ask me about this')}`,
-  question:s=>`${qhead(s,s.number-1)}<h2 class="ask" id="h" tabindex="-1">${e(s.question)}</h2>${s.problem?`<div class="msg" role="alert">${e(s.problem)}</div>`:''}
-    ${s.options.length?s.options.map((o,i)=>`<button class="opt" data-a="pick" data-i="${i}" ${busy?'disabled':''}>${e(o)}</button>`).join(''):`<label for="ans">Your answer</label><textarea id="ans" rows="4" maxlength="3000" ${busy?'disabled':''}>${e(draft.ans)}</textarea>`}
-    <div class="row" style="margin-top:14px">${s.options.length?'':btn('send','Check answer')}${btn('idk','I don’t know',0)}</div>`,
+  question:s=>`${qhead(s,s.number-1)}<h2 class="ask" id="h" tabindex="-1">${e(s.question)}</h2>
+    ${s.options.map((o,i)=>`<button class="opt" data-a="pick" data-i="${i}" ${busy?'disabled':''}>${e(o)}</button>`).join('')}
+    <div style="margin-top:14px">${s.options.length?btn('idk','I don’t know',0):'<p>This written question is from an older version, so it won’t be scored.</p>'+btn('go','Skip it')}</div>`,
   report:s=>{
     if(!s.total)return`<h2 id="h" tabindex="-1">No questions this time</h2><p>None of the questions passed the quality check, so nothing was scored.</p>${btn('go','Continue')}`;
-    if(s.kind==='practice')return`<p class="big">${s.right} / ${s.total}</p><h2 id="h" tabindex="-1">${s.score>=PASS?'Good grasp of ':'Worth another look: '}${e(name(s.topic))}</h2><p>Practice doesn’t count towards your grade.</p>${btn('go',s.topic+1<current().topics.length?'Next topic':'Start the chapter quiz')}`;
+    if(s.kind==='practice')return`<p class="big">${s.right} / ${s.total}</p><h2 id="h" tabindex="-1">${s.score>=PASS?'Good grasp of ':'Worth another look: '}${e(name(s.topic))}</h2><p>Practice doesn’t count towards your chapter grade.</p>${btn('go',s.topic+1<current().topics.length?'Next topic':'Start the chapter quiz')}`;
     const n=s.next_topic,done=n==null;
     const more=book.chapters.some(c=>c.study&&c.status==='waiting');
-    return s.kind==='final'?`<p class="big">${s.letter} · ${s.score}%</p><h2 id="h" tabindex="-1">${done?'Chapter passed':'Next: '+e(name(n))}</h2><p>${done?'Every topic is at 80% or more.':`You need 80% on every topic to move on, so you’ll work on your lowest one first.`}</p><div style="max-width:560px;margin-bottom:22px">${s.scores.map((p,i)=>[name(i),p]).sort((a,b)=>(a[1]??0)-(b[1]??0)).map(x=>bar(...x)).join('')}</div>${btn('go',done?(more?'Next chapter':'Finish book'):'Work on '+e(name(n)))}`
-    :`<p class="big">${s.score}%</p><h2 id="h" tabindex="-1">${done?'Chapter passed':s.score>=PASS?e(name(s.topic))+' is done':'Let’s go over '+e(name(n))}</h2><p>${done?'Every topic is now at 80% or more.':s.score>=PASS?`Your next lowest topic is ${e(name(n))}.`:n===s.topic?'It’s still under 80%, so here’s another explanation and some new questions.':`It’s still under 80%. ${e(name(n))} is lower, so that comes first.`}</p>${btn('go',done?(more?'Next chapter':'Finish book'):'Continue')}`},
-  review:s=>`<span class="soft">Second look · ${s.score==null?'not scored yet':'you scored '+s.score+'%'}</span><h2 id="h" tabindex="-1">${e(s.lesson.name)}</h2><div class="box pre">${e(s.explanation)}</div><details><summary>Key points again</summary><div class="lesson">${facts(s.lesson)}</div></details><div style="margin-top:14px">${btn('go','Quiz me again')}</div>`};
+    return s.kind==='final'?`<p class="big">${s.letter} · ${s.score}%</p><h2 id="h" tabindex="-1">${done?'Chapter passed':'Next: '+e(name(n))}</h2><p>${done?'Every topic is at 80% or more.':`You need 80% on every topic to move on, so you’ll work on your lowest one first.`}</p><div style="max-width:560px;margin-bottom:22px">${s.scores.map((p,i)=>[name(i),p]).sort((a,b)=>(a[1]??0)-(b[1]??0)).map(x=>bar(...x)).join('')}</div>${btn('go',done?(more?'Next chapter':'Finish book'):'Work on '+e(name(n)))}${done?'':skip()}`
+    :`<p class="big">${s.score}%</p><h2 id="h" tabindex="-1">${done?'Chapter passed':s.score>=PASS?e(name(s.topic))+' is done':'Let’s go over '+e(name(n))}</h2><p>${done?'Every topic is now at 80% or more.':s.score>=PASS?`Your next lowest topic is ${e(name(n))}.`:n===s.topic?'It’s still under 80%, so here’s another explanation and some new questions.':`It’s still under 80%. ${e(name(n))} is lower, so that comes first.`}</p>${btn('go',done?(more?'Next chapter':'Finish book'):'Continue')}${done?'':skip()}`},
+  review:s=>`<span class="soft">Second look · ${s.score==null?'not scored yet':'you scored '+s.score+'%'}</span><h2 id="h" tabindex="-1">${e(s.lesson.name)}</h2><div class="box pre">${e(s.explanation)}</div><details><summary>Key points again</summary><div class="lesson">${facts(s.lesson)}</div></details><div style="margin-top:14px">${btn('go','Quiz me again')}${skip()}</div>`};
+const skip=()=>after()?` <button class="quiet" data-a="jump" data-id="${e(after().id)}" ${busy?'disabled':''}>Skip to the next chapter</button>`:'';
 function stepView(){
+  if(leaving&&!busy)return`<h2 id="h" tabindex="-1">Leave this quiz?</h2><p style="margin-top:12px">Your answers in this quiz won’t be scored. Everything you finished before it is saved.</p><div class="row"><button class="main" data-a="jump" data-id="${e(leaving)}">Leave and switch chapter</button>${btn('stay','Stay here',0)}</div>`;
   if(fb)return feedback();
   if(busy)return'';
   if(book.state==='waiting')return VIEW[book.step.type](book.step);
-  if(book.state==='finished')return`<h2 id="h" tabindex="-1">You finished ${e(book.title)}</h2><p style="margin-top:12px">Every topic you studied is at 80% or more.</p>`;
+  if(book.state==='finished')return`<h2 id="h" tabindex="-1">${book.chapters.some(c=>c.study&&!['passed','skipped'].includes(c.status))?'You’ve reached the end of':'You finished'} ${e(book.title)}</h2>${finished()}`;
   if(book.state==='stopped')return`<h2 id="h" tabindex="-1">This step didn’t finish</h2><p style="margin-top:12px">Your progress is saved. Carry on from where it stopped.</p>${btn('retry','Try again')}`;
   return'<div class="busy row" role="status">Working on your last step…</div>';
 }
+function finished(){
+  const left=book.chapters.filter(c=>c.study&&!['passed','skipped'].includes(c.status));
+  return left.length?`<p style="margin-top:12px">You haven’t passed ${left.length===1?'this chapter':'these chapters'} yet. Go back whenever you like.</p>${left.map(c=>`<button class="card" data-a="jump" data-id="${e(c.id)}"><b>${e(c.title)}</b><span>${c.level==null?'Not tested yet':c.level+'%'}</span></button>`).join('')}`:'<p style="margin-top:12px">Every topic you studied is at 80% or more.</p>';
+}
+const word=p=>p==null?'Not tested yet':p<60?'Weak':p<PASS?'Getting there':'Strong';
 function side(){
-  const S={passed:'Passed',current:'Now',waiting:'',skipped:'Nothing to study'};
-  return`<aside><h3>Your progress</h3>${book.chapters.filter(c=>c.study).map(c=>{const bars=c.topics.map((t,i)=>bar(t,c.scores[i])).join('');
-    return`<div class="ch ${c.status==='waiting'?'wait':''}"><div class="row"><b>${e(c.title)}</b><small>${c.status==='passed'&&c.grade!=null?`Quiz: ${c.grade}%`:S[c.status]}</small></div>${c.status==='current'?bars:c.status==='passed'?`<details><summary>Topic scores</summary>${bars}</details>`:''}</div>`}).join('')}<div class="row" style="margin-top:14px">${remove()}</div></aside>`;
+  const S={passed:'Passed',current:'Now',left:'Not finished',waiting:'',skipped:'Nothing to study'};
+  return`<aside><h3>Your progress</h3>${book.chapters.filter(c=>c.study).map(c=>{
+    const bars=c.topics.map((t,i)=>c.scores[i]==null&&c.practice[i]!=null?bar(t+' (practice)',c.practice[i]):bar(t,c.scores[i])).join('');
+    const now=c.status==='current',go=now||c.status==='skipped'?'':`<button class="quiet small" data-a="jump" data-id="${e(c.id)}" ${busy?'disabled':''} aria-label="${c.level==null?'Go to':'Go back to'} ${e(c.title)}">${c.level==null?'Go to chapter':'Go back'}</button>`;
+    return`<div class="ch"><div class="row"><b>${e(c.title)}</b><small>${S[c.status]}</small></div>${c.status==='skipped'?'':bar(word(c.level),c.level)}${bars?`<details ${now?'open':''}><summary>Topics${c.grade==null?'':` · chapter quiz ${c.grade}%`}</summary>${bars}</details>`:''}${go}</div>`}).join('')}<div class="row" style="margin-top:14px">${remove()}</div></aside>`;
 }
 function render(){
   $('nav').innerHTML=book?'<button data-a="home">All books</button>':'';
@@ -185,17 +203,16 @@ function render(){
   poll();
 }
 const A={
-  home,open:d=>openBook(d.id),paste:()=>upload(),sample:()=>{draft={title:'Energy in living things (sample)',text:SAMPLE,ans:''};upload()},
+  home,open:d=>openBook(d.id),paste:()=>upload(),sample:()=>{draft={title:'Energy in living things (sample)',text:SAMPLE};upload()},
   begin:async()=>{const v=await work('Reading the first chapter and planning your topics…',()=>api(`/${book.id}/start`,'POST',{chapters:Object.keys(pickers).filter(k=>pickers[k])}));if(v)show(v)},
-  go:()=>reply(),pick:d=>reply(book.step.options[+d.i]),idk:()=>reply(),
-  send:()=>{if(draft.ans.trim())return reply(draft.ans);err='Write an answer first, or choose “I don’t know”.';render()},
+  go:()=>reply(),jump:d=>jump(d.id),stay:()=>{leaving=null;render()},pick:d=>reply(book.step.options[+d.i]),idk:()=>reply(),
   next:()=>{fb=null;err='';render();top_()},
   retry:async()=>{const v=await work('Picking up where it stopped…',()=>api(`/${book.id}/retry`,'POST'));if(v)show(v)},
   del:()=>{del=true;render()},delno:()=>{del=false;render()},
   delyes:async()=>{if(await work('Deleting…',async()=>{await api('/'+book.id,'DELETE');return true}))home()}
 };
 document.addEventListener('click',v=>{const b=v.target.closest('[data-a]');if(b&&!b.disabled&&!busy)A[b.dataset.a](b.dataset)});
-document.addEventListener('input',v=>{const t=v.target;if(t.id==='title')draft.title=t.value;if(t.id==='text')draft.text=t.value;if(t.id==='ans')draft.ans=t.value;
+document.addEventListener('input',v=>{const t=v.target;if(t.id==='title')draft.title=t.value;if(t.id==='text')draft.text=t.value;
   if(t.dataset.pick){pickers[t.dataset.pick]=t.checked;$('begin').disabled=!Object.values(pickers).some(Boolean)}});
 document.addEventListener('change',v=>{if(v.target.id==='file'&&v.target.files[0])upload(v.target.files[0])});
 (async()=>{const id=location.hash.slice(1);await home();if(id&&books.some(b=>b.id===id))openBook(id)})();

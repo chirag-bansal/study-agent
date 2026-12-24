@@ -1,3 +1,4 @@
+import sqlite3
 import threading
 import time
 
@@ -5,9 +6,10 @@ import pytest
 from conftest import book_text
 from fastapi.testclient import TestClient
 
-from study_agent import ingest, llm
+from study_agent import ingest, llm, quiz
 from study_agent.api import create_app
-from study_agent.schemas import Grade, Outline, QuestionSet
+from study_agent.schemas import Outline, QuestionSet
+from study_agent.store import TABLES, Store
 
 
 def upload(client, chapters=2):
@@ -114,22 +116,27 @@ def test_failed_run_can_be_retried(client, model, schema):
     assert not step.get("last")
 
 
-def test_failed_grading_asks_the_same_question_again(client, model, monkeypatch):
-    def written(schema, prompt):
+def test_written_questions_from_an_older_version_are_dropped_unscored(client, monkeypatch):
+    # The older version saved written questions with no options.
+    monkeypatch.setattr(quiz.random, "sample", lambda options, k: [])
+    book = reply(client, begin(client)).json()
+    monkeypatch.undo()
+    book = reply(client, book).json()
+    assert (book["step"]["type"], book["step"]["total"]) == ("report", 0)
+    assert reply(client, book).json()["step"]["type"] == "lesson"
+
+
+def test_question_without_four_different_options_is_replaced(client, model, monkeypatch):
+    def repeated(schema, prompt):
         out = model.ask(schema, prompt)
-        for q in out.questions if schema is QuestionSet else []:
-            q.kind, q.wrong = "written", []
+        if schema is QuestionSet and model.calls.count("QuestionSet") == 1:
+            out.questions[0].wrong = ["Right", "W1", "W2"]
         return out
 
-    monkeypatch.setattr(llm, "ask", written)
-    first = reply(client, begin(client)).json()
-    model.fail_on = Grade
-    again = reply(client, first, "first try").json()
-    assert again["step"]["problem"] and again["step"]["question"] == first["step"]["question"]
-    model.fail_on = None
-    step = reply(client, again, "second try").json()["step"]
-    assert (step["number"], step["problem"]) == (2, "")  # one answer counted, not two
-    assert (step["last"]["given"], step["last"]["score"]) == ("second try", 0.5)
+    monkeypatch.setattr(llm, "ask", repeated)
+    book = reply(client, begin(client)).json()
+    assert book["step"]["total"] == 3 and len(book["step"]["options"]) == 4
+    assert model.calls.count("QuestionSet") == 2
 
 
 def test_rejected_question_is_rewritten(client, model):
@@ -157,6 +164,87 @@ def test_page_can_see_that_a_step_is_running(client, monkeypatch, model):
     gate.set()
     t.join()
     assert client.get(f"/api/books/{book['id']}").json()["step"]["type"] == "question"
+
+
+def go_to(client, book, number):
+    chapters = [c for c in book["chapters"] if c["study"]]
+    r = client.post(f"/api/books/{book['id']}/jump", json={"chapter": chapters[number]["id"]})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def studied(book, key):
+    return [c[key] for c in book["chapters"] if c["study"]]
+
+
+def test_skip_ahead_from_the_middle_of_a_question(client):
+    book = reply(client, begin(client, 3)).json()
+    book = reply(client, book, "Right").json()
+    book = go_to(client, book, 2)
+    assert book["step"]["type"] == "lesson"
+    assert studied(book, "status") == ["left", "waiting", "current"]
+    book, seen = play(client, book, lambda s: "Right")  # old answers don't leak into the new chapter
+    assert [s for s in seen if s[0] == "question"][:3] == [("question", "practice", 0)] * 3
+    assert book["state"] == "finished"
+    assert studied(book, "status") == ["left", "waiting", "passed"]
+    assert studied(book, "level") == [None, None, 100]
+
+
+def test_going_back_picks_up_where_you_left_off(client):
+    report = lambda kind: lambda s: s["type"] == "report" and s["kind"] == kind
+    # Leave after practising one topic: 1 of 2 topics known.
+    book, _ = play(client, begin(client, 3), lambda s: "Right", report("practice"))
+    book = go_to(client, book, 1)
+    assert studied(book, "level")[0] == 50
+    # Leave the second chapter after failing its quiz.
+    book, _ = play(client, book, lambda s: "W1" if s["kind"] == "final" and s["topic"] else "Right", report("final"))
+    book = go_to(client, book, 0)
+    assert (book["step"]["type"], book["step"]["topic"]) == ("lesson", 1)
+    assert studied(book, "level")[1] == 50
+    book = go_to(client, book, 1)
+    assert (book["step"]["type"], book["step"]["topic"]) == ("review", 1)
+    # Practise everything in the first chapter, then leave: its quiz comes next.
+    book, _ = play(client, go_to(client, book, 0), lambda s: "Right", report("practice"))
+    book = go_to(client, go_to(client, book, 2), 0)
+    assert (book["step"]["type"], book["step"]["kind"]) == ("question", "final")
+
+
+def test_passed_chapters_are_not_repeated_but_can_be_reopened(client):
+    book, _ = play(client, go_to(client, begin(client, 2), 1), lambda s: "Right")
+    assert book["state"] == "finished"
+    book, seen = play(client, go_to(client, book, 0), lambda s: "Right")
+    assert book["state"] == "finished" and len([s for s in seen if s == ("report", "final", None)]) == 1
+    book = go_to(client, book, 0)
+    assert (book["step"]["type"], book["step"]["topic"]) == ("lesson", 0)
+    assert studied(go_to(client, book, 1), "status") == ["passed", "current"]
+
+
+def test_failed_jump_can_be_retried(client, model):
+    book = begin(client, 2)
+    model.fail_on = Outline
+    url = f"/api/books/{book['id']}"
+    assert client.post(url + "/jump", json={"chapter": book["chapters"][-1]["id"]}).status_code == 500
+    model.fail_on = None
+    assert client.get(url).json()["state"] == "stopped"
+    book = client.post(url + "/retry").json()
+    assert book["step"]["type"] == "lesson" and studied(book, "status") == ["left", "current"]
+
+
+def test_cannot_jump_to_a_chapter_that_was_not_picked(client):
+    book = begin(client)
+    r = client.post(f"/api/books/{book['id']}/jump", json={"chapter": book["chapters"][0]["id"]})
+    assert r.status_code == 422
+
+
+def test_books_from_the_last_version_still_open(tmp_path):
+    path = str(tmp_path / "old.db")
+    db = sqlite3.connect(path)
+    db.executescript(TABLES.replace(",\n    practice TEXT DEFAULT '[]'", ""))
+    db.execute("INSERT INTO books VALUES ('b', 'Old', 1, 0)")
+    db.execute("INSERT INTO chapters VALUES ('c','b',0,'One','text',1,'current','gist','[{\"name\": \"A\"}]','[70]',70)")
+    db.commit()
+    chapter = Store(path).book("b")["chapters"][0]
+    assert (chapter["level"], chapter["practice"]) == (70, [None])
 
 
 def test_long_chapter_is_read_in_parts_with_nothing_lost(model):

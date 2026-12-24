@@ -1,6 +1,6 @@
 # Study agent
 
-A [LangGraph](https://langchain-ai.github.io/langgraph/) agent that teaches you a whole book. It takes you through one topic at a time, asks questions as you go, grades you at the end of each chapter, and won't move on until you score at least 80% on every topic.
+A [LangGraph](https://langchain-ai.github.io/langgraph/) agent that teaches you a whole book. It takes you through one topic at a time, asks multiple-choice questions as you go, grades you at the end of each chapter, and moves on once you score at least 80% on every topic. You can skip ahead whenever you want.
 
 ![Chapter quiz result](docs/strengths.png)
 
@@ -14,7 +14,9 @@ A [LangGraph](https://langchain-ai.github.io/langgraph/) agent that teaches you 
 4. **Second look:** if any topic is under 80%, the agent re-explains your lowest one using the answers you got wrong, then asks five new questions. It repeats until every topic is at 80%.
 5. **Next chapter.**
 
-Upload a PDF, .txt or .md file. Chapters come from the PDF's bookmarks or from headings such as "Chapter 3", and you choose which ones to study.
+You can also jump to any chapter at any time, whatever your scores. Each chapter keeps its own learning level, which is the average of its topic scores, and going back picks up where you left off.
+
+Upload a PDF, .txt or .md file. The agent reads the opening pages to find the contents list, takes the chapter names from it, and works out where each chapter starts. It leaves out the preface, introduction, about the author, index and so on. You can change its choices before you start.
 
 ## How it works
 
@@ -29,6 +31,7 @@ graph TD
   quiz --> mark --> report
   report -->|more topics| teach
   report -->|topics done| start_final
+  open_chapter -.->|coming back to it| start_final & explain
   report -->|a topic is under 80%| explain --> reteach
   report -->|all at 80%| close_chapter
   close_chapter -->|next chapter| open_chapter
@@ -46,21 +49,35 @@ graph LR
   grade -->|done| Z([end])
 ```
 
-A third graph, in `ingest.py`, summarises each chapter when you reach it. Long chapters are split up and read in parallel.
+When you upload a book, this graph finds its chapters:
+
+```mermaid
+graph LR
+  A([start]) --> read_contents
+  A -->|short text| detect
+  read_contents -->|list goes on| read_contents
+  read_contents -->|found| locate --> Z([end])
+  read_contents -->|no contents page| detect
+  locate -->|too few found| detect
+  detect --> name_sections --> Z
+```
+
+A last graph, in `ingest.py`, summarises each chapter when you reach it. Long chapters are split up and read in parallel.
 
 | LangGraph feature | Where | Why |
 |---|---|---|
 | Subgraph | `course.py` uses `quiz.py` | One quiz engine for three kinds of quiz |
 | `interrupt` and `Command(resume=...)` | `teach`, `ask`, `report`, `reteach` | Pauses until the student is ready or answers |
-| Conditional loops | `report` → `explain`, `review` → `write` | Repeats a topic until 80%; rewrites rejected questions |
+| Conditional loops | `report` → `explain`, `review` → `write`, `read_contents` | Repeats a topic until 80%; rewrites rejected questions; reads on through a long contents list |
 | `Send` fan-out and a reducer | `ingest.py` | Reads the parts of a long chapter in parallel |
+| `update_state(..., as_node=...)` | `jump` in `course.py` | Moves to another chapter, even in the middle of a question |
 | SQLite checkpointer | `api.py` | You can close the app and carry on days later |
 
 ### Design choices
 
-- **The model only does what needs a model.** Finding chapters, marking multiple choice, scoring and the 80% rule are plain Python, so they are free, instant and testable.
+- **The model only does what needs a model.** Locating chapters, marking answers, scoring and the 80% rule are plain Python, so they are free, instant and testable.
+- **The model reads the contents page, and code finds the chapters.** Printed page numbers rarely match PDF pages, so every title found in the book votes on the difference. A chapter whose title is only a picture is still found.
 - **Resumes name their interrupt.** After a failed step, a bare `Command(resume=value)` can also be taken as the answer to the next question. Passing `{interrupt_id: value}` prevents that.
-- **A failed grading asks again.** The student sees the same question and can resend the answer.
 - **The browser never gets the correct answer early.** It is sent only after grading.
 - **Chapters are summarised one at a time**, so you don't pay for chapters you never reach.
 
@@ -91,7 +108,8 @@ python -m pytest
 
 ```
 study_agent/
-  books.py     reads a file and finds the chapters
+  books.py     reads a file and cuts it into chapters
+  contents.py  graph: finds the chapters from the contents page
   course.py    graph: the whole book, chapter by chapter
   quiz.py      graph: one quiz
   ingest.py    graph: chapter to summary

@@ -5,12 +5,15 @@ import threading
 import time
 import uuid
 
+from .mastery import level
+
 TABLES = """
 CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, title TEXT, started INTEGER DEFAULT 0, created REAL);
 CREATE TABLE IF NOT EXISTS chapters (
     id TEXT PRIMARY KEY, book_id TEXT REFERENCES books(id) ON DELETE CASCADE, number INTEGER,
     title TEXT, text TEXT, study INTEGER, status TEXT DEFAULT 'waiting',
-    gist TEXT DEFAULT '', topics TEXT DEFAULT '[]', scores TEXT DEFAULT '[]', grade INTEGER);
+    gist TEXT DEFAULT '', topics TEXT DEFAULT '[]', scores TEXT DEFAULT '[]', grade INTEGER,
+    practice TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS answers (
     key TEXT PRIMARY KEY, chapter_id TEXT REFERENCES chapters(id) ON DELETE CASCADE,
     topic INTEGER, score REAL, question TEXT, given TEXT, correct TEXT, created REAL);
@@ -24,6 +27,8 @@ class Store:
         self.lock = threading.RLock()
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(TABLES)
+        if "practice" not in {r["name"] for r in self.db.execute("PRAGMA table_info(chapters)")}:
+            self.db.execute("ALTER TABLE chapters ADD COLUMN practice TEXT DEFAULT '[]'")  # made by an older version
 
     def _write(self, sql: str, args: tuple) -> None:
         with self.lock, self.db:
@@ -32,6 +37,15 @@ class Store:
     def _read(self, sql: str, args: tuple = ()) -> list[dict]:
         with self.lock:
             return [dict(r) for r in self.db.execute(sql, args).fetchall()]
+
+    @staticmethod
+    def _unpack(c: dict) -> dict:
+        """Turn a chapter's JSON columns into lists, with one score per topic."""
+        c["topics"] = json.loads(c["topics"])
+        for key in ("scores", "practice"):
+            c[key] = json.loads(c[key]) or [None] * len(c["topics"])
+        c["level"] = level(c["scores"], c["practice"])
+        return c
 
     # Books
 
@@ -53,11 +67,11 @@ class Store:
         if not rows:
             return None
         chapters = self._read(
-            "SELECT id, title, study, status, topics, scores, grade, length(text) AS size "
+            "SELECT id, title, study, status, topics, scores, practice, grade, length(text) AS size "
             "FROM chapters WHERE book_id = ? ORDER BY number", (bid,))
         for c in chapters:
-            c["topics"] = [t["name"] for t in json.loads(c["topics"])]
-            c["scores"] = json.loads(c["scores"])
+            self._unpack(c)
+            c["topics"] = [t["name"] for t in c["topics"]]
         return rows[0] | {"chapters": chapters}
 
     def start_book(self, bid: str, chapter_ids: list[str]) -> None:
@@ -72,21 +86,21 @@ class Store:
     # Chapters
 
     def chapter(self, cid: str) -> dict:
-        c = self._read("SELECT * FROM chapters WHERE id = ?", (cid,))[0]
-        return c | {"topics": json.loads(c["topics"]), "scores": json.loads(c["scores"])}
+        return self._unpack(self._read("SELECT * FROM chapters WHERE id = ?", (cid,))[0])
 
     def set_status(self, cid: str, status: str) -> None:
         self._write("UPDATE chapters SET status = ? WHERE id = ?", (status, cid))
 
     def save_summary(self, cid: str, gist: str, topics: list[dict]) -> None:
-        self._write("UPDATE chapters SET gist = ?, topics = ?, scores = ? WHERE id = ?",
-                    (gist, json.dumps(topics), json.dumps([None] * len(topics)), cid))
+        self._write("UPDATE chapters SET gist = ?, topics = ? WHERE id = ?",
+                    (gist, json.dumps(topics), cid))
 
-    def set_scores(self, cid: str, new: dict[int, int]) -> None:
-        scores = self.chapter(cid)["scores"]
+    def set_scores(self, cid: str, new: dict[int, int], practice: bool = False) -> None:
+        column = "practice" if practice else "scores"
+        scores = self.chapter(cid)[column]
         for topic, score in new.items():
             scores[topic] = score
-        self._write("UPDATE chapters SET scores = ? WHERE id = ?", (json.dumps(scores), cid))
+        self._write(f"UPDATE chapters SET {column} = ? WHERE id = ?", (json.dumps(scores), cid))
 
     def set_grade(self, cid: str, grade: int) -> None:
         self._write("UPDATE chapters SET grade = ? WHERE id = ?", (grade, cid))

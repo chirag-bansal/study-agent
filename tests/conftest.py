@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from study_agent import llm
 from study_agent.api import create_app
-from study_agent.schemas import Grade, Notes, Outline, QuestionSet, Review
+from study_agent.schemas import ContentsPage, Notes, Outline, QuestionSet, Review, SectionNames
 
 TOPICS = ("Chloroplasts", "Calvin cycle")
 
@@ -24,6 +24,7 @@ def book_text(chapters=2):
 class FakeModel:
     def __init__(self):
         self.calls = []
+        self.contents = []  # replies to give when asked to read a contents page
         self.reject_first = False  # the reviewer rejects question 0 of the first batch
         self.reject_all = False
         self.fail_on = None  # raise when this schema is asked for
@@ -32,6 +33,12 @@ class FakeModel:
         self.calls.append(schema.__name__)
         if self.fail_on is schema:
             raise ValueError("model down")
+        if schema is SectionNames:
+            return SectionNames(sections=[
+                {"index": int(i), "label": "", "title": t, "is_chapter": True}
+                for i, t in re.findall(r"^(\d+)\. (.*?) \| opening:", prompt, re.M)])
+        if schema is ContentsPage:
+            return self.contents.pop(0) if self.contents else ContentsPage(found=False, entries=[], continues=False)
         if schema is Notes:
             return Notes(points=["a point"], terms=[])
         if schema is Outline:
@@ -43,7 +50,7 @@ class FakeModel:
             wanted = re.findall(r"- topic (\d+), .*?: (\d+) question", prompt)
             topics = [int(t) for t, count in wanted for _ in range(int(count))]
             return QuestionSet(questions=[
-                {"topic": t, "kind": "mcq", "question": f"Question {made}-{i}?",
+                {"topic": t, "question": f"Question {made}-{i}?",
                  "correct": "Right", "wrong": ["W1", "W2", "W3"], "why": "Because."}
                 for i, t in enumerate(topics)])
         if schema is Review:
@@ -51,8 +58,6 @@ class FakeModel:
             bad = self.reject_first and self.calls.count("Review") == 1
             return Review(verdicts=[
                 {"index": i, "ok": not (self.reject_all or bad and i == 0), "problem": ""} for i in range(count)])
-        if schema is Grade:
-            return Grade(verdict="partly", note="You missed a step.")
         raise AssertionError(schema)
 
 

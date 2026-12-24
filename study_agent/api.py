@@ -13,7 +13,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
-from . import books, course, llm
+from . import books, contents, course, llm
 from .store import Store
 
 load_dotenv()
@@ -23,6 +23,10 @@ MAX_FILE = 100_000_000
 
 class Start(BaseModel):
     chapters: list[str] = Field(min_length=1)
+
+
+class Jump(BaseModel):
+    chapter: str
 
 
 class Reply(BaseModel):
@@ -35,7 +39,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     folder.mkdir(parents=True, exist_ok=True)
     store = Store(str(folder / "books.db"))
     saver = SqliteSaver(sqlite3.connect(folder / "progress.db", check_same_thread=False))
-    graph = course.build(store, saver)
+    graph, find_chapters = course.build(store, saver), contents.build()
     locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
     app = FastAPI(title="Study agent")
 
@@ -100,12 +104,16 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             raw, name = text.encode(), "Pasted text.txt"
         title = title.strip() or Path(name).stem.replace("_", " ")
         try:
-            body, marks = books.read(raw, name)
+            book = books.read(raw, name)
         except books.UnreadableBook as err:
             raise HTTPException(422, str(err)) from err
-        if len(body.strip()) < 200:
+        if len(book.text.strip()) < 200:
             raise HTTPException(422, "Add a bit more text. A few paragraphs is the minimum.")
-        return view(store.add_book(title, books.split(body, marks, title)))
+        found = find_chapters.invoke({"book": book})
+        chapters = books.split(book.text, found["marks"])
+        if len(chapters) == 1:
+            chapters[0] |= {"title": title, "study": True}
+        return view(store.add_book(title, chapters)) | {"lost": found["lost"]}
 
     @app.get("/api/books/{bid}")
     def get_book(bid: str):
@@ -141,6 +149,22 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             return Command(resume={pause.id: body.answer or ""})
 
         return run(bid, answer)
+
+    @app.post("/api/books/{bid}/jump")
+    def jump(bid: str, body: Jump):
+        """Go to any chapter, whatever the scores so far."""
+        book = book_or_404(bid)
+        ids = [c["id"] for c in book["chapters"] if c["study"]]
+        if not book["started"] or body.chapter not in ids:
+            raise HTTPException(422, "You can't open that chapter.")
+        position = ids.index(body.chapter)
+
+        def move():
+            if not graph.get_state(config(bid)).values:
+                return first_input(bid) | {"position": position}
+            course.jump(graph, store, config(bid), position)
+
+        return run(bid, move)
 
     @app.post("/api/books/{bid}/retry")
     def retry(bid: str):
