@@ -14,6 +14,8 @@ A [LangGraph](https://langchain-ai.github.io/langgraph/) agent that teaches you 
 4. **Second look:** if any topic is under 80%, the agent re-explains your lowest one using the answers you got wrong, then asks five new questions. It repeats until every topic is at 80%.
 5. **Next chapter.**
 
+You can look back at any question you have answered, with your answer, the correct one and the explanation.
+
 You can also jump to any chapter at any time, whatever your scores. Each chapter keeps its own learning level, which is the average of its topic scores, and going back picks up where you left off.
 
 Upload a PDF, .txt or .md file. The agent reads the opening pages to find the contents list, takes the chapter names from it, and works out where each chapter starts. It leaves out the preface, introduction, about the author, index and so on. You can change its choices before you start.

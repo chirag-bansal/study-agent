@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from study_agent import ingest, llm, quiz
 from study_agent.api import create_app
 from study_agent.schemas import Outline, QuestionSet
-from study_agent.store import TABLES, Store
+from study_agent.store import Store
 
 
 def upload(client, chapters=2):
@@ -236,15 +236,41 @@ def test_cannot_jump_to_a_chapter_that_was_not_picked(client):
     assert r.status_code == 422
 
 
-def test_books_from_the_last_version_still_open(tmp_path):
+def test_answered_questions_can_be_looked_back_at(client):
+    book = reply(client, begin(client)).json()
+    chapters = [c["id"] for c in book["chapters"] if c["study"]]
+    url = f"/api/books/{book['id']}/chapters/{chapters[0]}/answers"
+    assert client.get(url).json() == []  # the question on screen isn't given away
+    first = book["step"]
+    book = reply(client, reply(client, book, "W1").json()).json()
+    wrong, unknown = client.get(url).json()
+    assert (wrong["question"], wrong["options"]) == (first["question"], first["options"])
+    assert (wrong["given"], wrong["correct"], wrong["why"], wrong["kind"]) == ("W1", "Right", "Because.", "practice")
+    assert unknown["given"] == "I don't know"
+    assert [c["answered"] for c in book["chapters"] if c["study"]] == [2, 0]
+    assert reply(client, book, "Right").status_code == 200  # looking back doesn't disturb the quiz
+    play(client, go_to(client, book, 1), lambda s: "Right")
+    assert len(client.get(url).json()) == 3  # still there after moving on
+    assert client.get(url.replace(chapters[0], "nope")).status_code == 404
+
+
+def test_books_from_older_versions_still_open(tmp_path):
     path = str(tmp_path / "old.db")
     db = sqlite3.connect(path)
-    db.executescript(TABLES.replace(",\n    practice TEXT DEFAULT '[]'", ""))
-    db.execute("INSERT INTO books VALUES ('b', 'Old', 1, 0)")
-    db.execute("INSERT INTO chapters VALUES ('c','b',0,'One','text',1,'current','gist','[{\"name\": \"A\"}]','[70]',70)")
-    db.commit()
-    chapter = Store(path).book("b")["chapters"][0]
-    assert (chapter["level"], chapter["practice"]) == (70, [None])
+    db.executescript("""
+        CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, started INTEGER DEFAULT 0, created REAL);
+        CREATE TABLE chapters (id TEXT PRIMARY KEY, book_id TEXT, number INTEGER, title TEXT, text TEXT, study INTEGER,
+            status TEXT, gist TEXT, topics TEXT, scores TEXT, grade INTEGER);
+        CREATE TABLE answers (key TEXT PRIMARY KEY, chapter_id TEXT, topic INTEGER, score REAL, question TEXT,
+            given TEXT, correct TEXT, created REAL);
+        INSERT INTO books VALUES ('b', 'Old', 1, 0);
+        INSERT INTO chapters VALUES ('c', 'b', 0, 'One', 'text', 1, 'current', 'gist', '[{"name": "A"}]', '[70]', 70);
+        INSERT INTO answers VALUES ('q-0', 'c', 0, 0.5, 'Why?', 'Because', 'Since', 0);
+    """)
+    store = Store(path)
+    chapter = store.book("b")["chapters"][0]
+    assert (chapter["level"], chapter["practice"], chapter["answered"]) == (70, [None], 1)
+    assert store.answers("c")[0] | {"options": [], "why": ""} == store.answers("c")[0]
 
 
 def test_long_chapter_is_read_in_parts_with_nothing_lost(model):

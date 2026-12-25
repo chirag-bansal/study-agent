@@ -109,8 +109,9 @@ def build(store: Store):
         if not q["options"]:  # a written question saved by an older version: drop those without scoring them
             return {"questions": state["questions"][:number] + [x for x in state["questions"][number:] if x["options"]]}
         result = {"topic": q["topic"], "score": int(answer == q["correct"]), "question": q["question"],
-                  "given": answer or "I don't know", "correct": q["correct"], "why": q["why"]}
-        store.add_answer(f"{state['quiz_id']}-{number}", state["chapter_id"], result)
+                  "given": answer or "I don't know", "correct": q["correct"], "why": q["why"],
+                  "options": q["options"]}
+        store.add_answer(f"{state['quiz_id']}-{number}", state["chapter_id"], state["kind"], result)
         return {"results": state["results"] + [result]}
 
     g = StateGraph(QuizState)

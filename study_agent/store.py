@@ -16,8 +16,13 @@ CREATE TABLE IF NOT EXISTS chapters (
     practice TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS answers (
     key TEXT PRIMARY KEY, chapter_id TEXT REFERENCES chapters(id) ON DELETE CASCADE,
-    topic INTEGER, score REAL, question TEXT, given TEXT, correct TEXT, created REAL);
+    topic INTEGER, score REAL, question TEXT, given TEXT, correct TEXT, created REAL,
+    options TEXT DEFAULT '[]', why TEXT DEFAULT '', kind TEXT DEFAULT '');
 """
+ADDED = {  # columns that databases made by older versions don't have
+    "chapters": {"practice": "TEXT DEFAULT '[]'"},
+    "answers": {"options": "TEXT DEFAULT '[]'", "why": "TEXT DEFAULT ''", "kind": "TEXT DEFAULT ''"},
+}
 
 
 class Store:
@@ -27,8 +32,11 @@ class Store:
         self.lock = threading.RLock()
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(TABLES)
-        if "practice" not in {r["name"] for r in self.db.execute("PRAGMA table_info(chapters)")}:
-            self.db.execute("ALTER TABLE chapters ADD COLUMN practice TEXT DEFAULT '[]'")  # made by an older version
+        for table, columns in ADDED.items():
+            present = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns.items():
+                if name not in present:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     def _write(self, sql: str, args: tuple) -> None:
         with self.lock, self.db:
@@ -67,8 +75,8 @@ class Store:
         if not rows:
             return None
         chapters = self._read(
-            "SELECT id, title, study, status, topics, scores, practice, grade, length(text) AS size "
-            "FROM chapters WHERE book_id = ? ORDER BY number", (bid,))
+            "SELECT id, title, study, status, topics, scores, practice, grade, length(text) AS size, "
+            "(SELECT count(*) FROM answers WHERE chapter_id = chapters.id) AS answered FROM chapters WHERE book_id = ? ORDER BY number", (bid,))
         for c in chapters:
             self._unpack(c)
             c["topics"] = [t["name"] for t in c["topics"]]
@@ -107,10 +115,18 @@ class Store:
 
     # Answers
 
-    def add_answer(self, key: str, cid: str, r: dict) -> None:
+    def add_answer(self, key: str, cid: str, kind: str, r: dict) -> None:
         # Keyed on the question, so a replayed graph step can't save it twice.
-        self._write("INSERT OR REPLACE INTO answers VALUES (?,?,?,?,?,?,?,?)",
-                    (key, cid, r["topic"], r["score"], r["question"], r["given"], r["correct"], time.time()))
+        self._write("INSERT OR REPLACE INTO answers (key, chapter_id, topic, score, question, given, correct, created, "
+                    "options, why, kind) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (key, cid, r["topic"], r["score"], r["question"], r["given"], r["correct"], time.time(),
+                     json.dumps(r["options"]), r["why"], kind))
+
+    def answers(self, cid: str) -> list[dict]:
+        """Every question answered in a chapter, oldest first."""
+        rows = self._read("SELECT topic, score, question, given, correct, options, why, kind FROM answers "
+                          "WHERE chapter_id = ? ORDER BY created", (cid,))
+        return [r | {"options": json.loads(r["options"])} for r in rows]
 
     def asked(self, cid: str) -> list[str]:
         return [r["question"] for r in self._read("SELECT question FROM answers WHERE chapter_id = ? ORDER BY created", (cid,))]

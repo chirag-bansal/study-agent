@@ -119,6 +119,13 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     def get_book(bid: str):
         return view(bid)
 
+    @app.get("/api/books/{bid}/chapters/{cid}/answers")
+    def past_answers(bid: str, cid: str):
+        """Questions already answered, to look back at. Unanswered ones are never included."""
+        if cid not in [c["id"] for c in book_or_404(bid)["chapters"]]:
+            raise HTTPException(404, "Chapter not found.")
+        return store.answers(cid)
+
     @app.delete("/api/books/{bid}", status_code=204)
     def delete_book(bid: str):
         book_or_404(bid)
